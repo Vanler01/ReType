@@ -1,0 +1,331 @@
+================================================================================
+  Retype  —  Requirements & How It Works
+================================================================================
+
+OVERVIEW
+--------
+Background daemon ที่คอย monitor keystroke ทั้งระบบ รองรับทั้งสองทิศทาง:
+
+  Direction A (Thai mode → พิมพ์ผิดภาษา)
+    พิมพ์ภาษาไทยโดยไม่ตั้งใจ แล้วกด Space
+    → แนะนำคำภาษาอังกฤษ
+    เช่น: ดนสกำพ → folder
+
+  Direction B (EN mode → พิมพ์ผิดภาษา)
+    พิมพ์ภาษาอังกฤษโดยไม่ตั้งใจ แล้วกด Space
+    → แนะนำคำภาษาไทย
+    เช่น: df → กด
+
+กด Space อีกครั้ง = ยืนยัน (replace คำ)
+กด Esc หรือ Backspace = ยกเลิก (dismiss ครบ 2 ครั้ง → เพิ่มเข้า exclusion list อัตโนมัติ)
+
+
+================================================================================
+HARDWARE COMPATIBILITY
+================================================================================
+
+รองรับทุก Mac ที่ใช้ chip ต่อไปนี้:
+
+  Apple Silicon (ARM64)
+    M1 / M1 Pro / M1 Max / M1 Ultra          ✓
+    M2 / M2 Pro / M2 Max / M2 Ultra          ✓
+    M3 / M3 Pro / M3 Max / M3 Ultra          ✓
+    M4 / M4 Pro / M4 Max / M4 Ultra          ✓
+    M5+ / A18-based Mac chips (ใหม่กว่า)     ✓  (โค้ดเป็น ARM64-native)
+    Neo / ชื่อ chip รุ่นใหม่ใดๆ              ✓  (ตราบที่รัน macOS 12+)
+
+  Intel Mac
+    Intel Core i5/i7/i9 ที่รัน macOS 12+    ✓  (ไม่ใช่ target หลักแต่ทำงานได้)
+
+หมายเหตุ: Python + PyObjC ถูก build เป็น universal2 wheel
+รองรับทั้ง arm64 และ x86_64 ในไฟล์เดียว ไม่ต้องเปลี่ยนอะไร
+
+
+================================================================================
+MACOS VERSION REQUIREMENTS
+================================================================================
+
+  macOS 12 Monterey   — ขั้นต่ำสุด
+  macOS 13 Ventura    — รองรับ ✓
+  macOS 14 Sonoma     — รองรับ ✓
+  macOS 15 Sequoia    — รองรับ ✓
+  macOS 26 Tahoe+     — ทดสอบแล้ว (build 25F71) ✓
+
+ตรวจสอบ macOS version: Apple menu () → About This Mac
+
+
+================================================================================
+SOFTWARE REQUIREMENTS
+================================================================================
+
+1. PYTHON 3.10 หรือใหม่กว่า
+   ----------------------------------------
+   แนะนำ: Python 3.12 หรือ 3.13
+
+   วิธีติดตั้ง (แนะนำ — ผ่าน Homebrew):
+     /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+     brew install python@3.13
+
+   ตรวจสอบ:
+     python3 --version
+     → Python 3.13.x (หรือใหม่กว่า)
+
+   *** อย่าใช้ /usr/bin/python3 ที่มากับ macOS ***
+   *** มันเป็นแค่ stub ที่ไม่มี package manager ที่ใช้งานได้ ***
+
+
+2. PYTHON PACKAGES
+   ----------------------------------------
+   ติดตั้งทั้งหมดด้วยคำสั่งเดียว:
+
+     pip3 install pyobjc pythainlp --break-system-packages
+
+   Package ที่จะถูกติดตั้ง:
+   ┌────────────────────────────────┬──────────────────────────────────────────┐
+   │ Package                        │ ใช้ทำอะไร                               │
+   ├────────────────────────────────┼──────────────────────────────────────────┤
+   │ pyobjc-core                    │ Python ↔ Objective-C bridge              │
+   │ pyobjc-framework-Quartz        │ CGEventTap: ดักจับ keyboard event ทั่วระบบ│
+   │ pyobjc-framework-Cocoa         │ AppKit: NSPanel, NSTextField (overlay UI) │
+   │ pythainlp                      │ คลังคำไทย 62,101 คำ (แนะนำอย่างยิ่ง)   │
+   └────────────────────────────────┴──────────────────────────────────────────┘
+
+   ถ้าไม่ติดตั้ง pythainlp: โปรแกรมยังทำงานได้ แต่ใช้ structural fallback
+   (ตรวจสอบพยัญชนะ/สระ) ซึ่งแม่นยำน้อยกว่า
+
+   ตรวจสอบ:
+     python3 -c "import Quartz; import AppKit; print('OK')"
+     → OK
+
+
+3. SYSTEM DICTIONARY (built-in — ไม่ต้องติดตั้ง)
+   ----------------------------------------
+   Path: /usr/share/dict/words
+   มาพร้อม macOS ทุกรุ่น ประมาณ 235,000 คำภาษาอังกฤษ
+   ใช้เพื่อตรวจสอบว่า output ของ Direction A เป็นคำ English จริง
+
+
+4. KEYBOARD LAYOUT
+   ----------------------------------------
+   ออกแบบสำหรับ Thai Kedmanee (ค่าเริ่มต้น macOS Thai keyboard)
+   หากใช้ Thai Pattachote → แก้ EN_TO_THAI ใน keyboard_map.py
+
+
+================================================================================
+PERMISSIONS REQUIRED  (สิทธิ์ที่ขอ)
+================================================================================
+
+  สิทธิ์เดียวที่ต้องการ: ACCESSIBILITY
+  ─────────────────────────────────────
+
+  ทำไมถึงต้องการ Accessibility permission?
+  ------------------------------------------
+  CGEventTap (macOS kernel API) ทำหน้าที่ "นั่งอยู่" ระหว่าง Hardware keyboard
+  กับ Application window และอ่านทุก keystroke ก่อนที่มันจะถึงแอปที่กำลังใช้งาน
+
+  macOS บังคับว่า: process ใดก็ตามที่ต้องการทำสิ่งนี้
+  "ต้องได้รับ Accessibility permission" ไม่มีทางอื่น
+  (เป็น security boundary ที่ Apple วางไว้ตั้งแต่ macOS 10.9)
+
+  สิ่งที่โปรแกรมนี้เข้าถึงจริงๆ:
+  ------------------------------------------
+  ✅  อ่าน key code ของแต่ละปุ่มที่กด
+  ✅  ส่ง synthetic keyboard event (backspace + พิมพ์คำใหม่) เมื่อยืนยัน
+  ✅  เชื่อมต่อ internet วันละครั้ง เพื่ออัพเดทคลังคำศัพท์จาก
+      Wiktionary API และ PyThaiNLP (ไม่ส่งข้อมูลการพิมพ์ใดๆ)
+  ❌  ไม่ record หรือ log keystroke ใดๆ ลงไฟล์หรือ database
+  ❌  ไม่ส่งข้อมูลการพิมพ์ออก internet
+  ❌  ไม่อ่าน clipboard หรือ screen content
+  ❌  ไม่ขอ Camera, Microphone, Location, Contacts, Calendar ใดๆ
+
+  วิธีให้สิทธิ์ (ทำครั้งเดียว):
+  ------------------------------------------
+  1. เปิด System Settings
+  2. Privacy & Security
+  3. Accessibility
+  4. กดปุ่ม "+" ด้านล่าง
+  5. เพิ่ม:
+       a) /opt/homebrew/bin/python3
+          (Python ที่ใช้รัน script)
+       b) Terminal.app หรือ iTerm2.app
+          (app ที่คุณรัน script จาก)
+  6. เปิด toggle เขียว ✓
+
+  หมายเหตุ: ถ้ารันผ่าน LaunchAgent (install.sh) ให้เพิ่ม python3 binary
+  ถ้ารันจาก Terminal ให้เพิ่ม Terminal.app
+
+
+================================================================================
+HOW IT WORKS  (วิธีการทำงาน)
+================================================================================
+
+FLOW DIAGRAM
+─────────────
+  ผู้ใช้กดปุ่ม keyboard
+         │
+         ▼
+  [CGEventTap kCGHeadInsertEventTap]
+  ดักจับ kCGEventKeyDown ทุกตัว ก่อนถึง application
+         │
+         ▼
+  Mode detection:
+    Thai Unicode (U+0E00–U+0E7F)?  → buffer mode = "thai"
+    Kedmanee-mappable ASCII?        → buffer mode = "en"
+    อื่นๆ                           → ล้าง buffer
+         │
+         ▼ (เมื่อกด Space)
+  Direction A (thai mode):
+    ① ทุก char อยู่ใน Kedmanee reverse map?
+    ② คำนั้นเป็นคำ Thai จริงๆ ไหม? → ถ้าใช่ ไม่ suggest
+    ③ อยู่ใน personal th_exclusions ไหม? → ถ้าใช่ ไม่ suggest
+    ④ ผลลัพธ์ English อยู่ใน /usr/share/dict/words + ≥3 ตัวอักษร?
+         │
+  Direction B (en mode):
+    ① ทุก char อยู่ใน Kedmanee map?
+    ② คำนั้นเป็น English จริงๆ ไหม? (dict + internet slang) → ถ้าใช่ ไม่ suggest
+    ③ อยู่ใน personal en_exclusions ไหม? → ถ้าใช่ ไม่ suggest
+    ④ ผลลัพธ์ Thai อยู่ใน PyThaiNLP corpus?
+         │
+         ▼ (ถ้ามี suggestion)
+  [NSPanel Overlay]
+  แสดง suggestion ลอย บน screen ที่ mouse อยู่ ทุก Desktop/Space
+         │
+    ┌────┴────┐
+    │         │
+  Space      Esc/BS/อื่นๆ
+    │         │
+    ▼         ▼
+  Accept    Dismiss
+  ─────     ───────
+  BS×n      บันทึก dismiss count
+  พิมพ์คำ   ครบ 2 ครั้ง → personal exclusion
+  Space
+
+
+PERSONAL EXCLUSION LEARNING
+────────────────────────────
+  - Dismiss 2 ครั้ง (default) → คำนั้นเข้า exclusion list — ไม่ suggest อีกเลย
+  - Accept → รีเซ็ต counter + ลบออกจาก exclusion (กรณีเพิ่มผิด)
+  - บันทึกใน cache/user_learned.json (คงอยู่ข้าม restart)
+
+  แก้ไข manual:
+    cat ~/build-features/en-th-word-swap/cache/user_learned.json
+    → ดู en_exclusions, th_exclusions และแก้ไขได้โดยตรง
+
+
+AUTOMATIC CORPUS UPDATE
+────────────────────────
+  ทุก startup (ถ้าเกิน 24 ชั่วโมงจาก update ล่าสุด):
+    1. ดึง PyThaiNLP corpus ล่าสุด (62,101+ คำ)
+    2. ดึง Wiktionary EN internet slang:
+         - Category:English_internet_slang
+         - Category:English_text_messaging_abbreviations
+         - Category:English_internet_abbreviations
+    3. Cache ใน cache/ directory
+    4. ไม่ block การ start (daemon thread แยกต่างหาก)
+
+
+KEYBOARD MAPPING (Kedmanee ← → QWERTY)
+────────────────────────────────────────
+ตำแหน่ง   QWERTY   Thai
+──────────────────────
+Row 2:     q → ๆ   w → ไ   e → ำ   r → พ   t → ะ
+           y → ั   u → ี   i → ร   o → น   p → ย
+
+Row 3:     a → ฟ   s → ห   d → ก   f → ด   g → เ
+           h → ้   j → ่   k → า   l → ส   ; → ว
+
+Row 4:     z → ผ   x → ป   c → แ   v → อ   b → ิ
+           n → ื   m → ท   , → ม   . → ใ   / → ฝ
+
+ตัวอย่าง:
+  Direction A: "ดนสกำพ" = f+o+l+d+e+r = "folder" ✓
+  Direction B: "df" = ก+ด = "กด" ✓
+               "slfkdy" = ห+ส+ด+ก+ด+ั = "หสดกดั" ✗ (ไม่ใช่คำไทย → ไม่ suggest)
+
+
+================================================================================
+RESOURCE USAGE
+================================================================================
+
+  RAM:     ~35–50 MB  (Python runtime + NSApplication + PyThaiNLP corpus)
+  CPU:     ~0%  เมื่อ idle
+           <1 ms spike ต่อ keystroke (event-driven ไม่มี polling)
+  Disk:    ~2 KB (source files)  +  ~80 MB PyObjC  +  ~10 MB PyThaiNLP
+           + cache/ (~50 KB สำหรับ en_internet.txt + user_learned.json)
+  Network: ต่ำมาก — เชื่อมต่อวันละครั้ง เพื่อ corpus update (< 500 KB)
+  Battery: ผลกระทบต่ำมาก เทียบเท่ากับ menu bar app ทั่วไป
+
+
+================================================================================
+INSTALLATION
+================================================================================
+
+  STEP 1 — ให้สิทธิ์ Accessibility (ดูด้านบน)
+
+  STEP 2 — ติดตั้ง Python packages (ถ้ายังไม่ได้ทำ)
+    pip3 install pyobjc pythainlp --break-system-packages
+
+  STEP 3 — ติดตั้งเป็น LaunchAgent (auto-start ตอน login)
+    bash ~/build-features/en-th-word-swap/install.sh
+
+  รันชั่วคราว (ไม่ auto-start):
+    python3 ~/build-features/en-th-word-swap/main.py
+
+  หยุด / ถอนการติดตั้ง:
+    bash ~/build-features/en-th-word-swap/uninstall.sh
+
+  ดู log:
+    tail -f ~/Library/Logs/retype.log
+    tail -f ~/Library/Logs/retype.launchd.log
+
+  ดู / แก้ไข personal exclusion list:
+    cat ~/build-features/en-th-word-swap/cache/user_learned.json
+
+
+================================================================================
+TROUBLESHOOTING
+================================================================================
+
+  ปัญหา: "ERROR: Cannot create keyboard event tap"
+  สาเหตุ: ไม่มี Accessibility permission
+  แก้:    System Settings → Privacy & Security → Accessibility → เพิ่ม Python/Terminal
+
+  ปัญหา: Popup ไม่ขึ้นทั้งที่พิมพ์ถูกต้อง
+  สาเหตุ: คำอยู่ใน personal exclusion list หรือไม่อยู่ใน dictionary
+  แก้:    cat cache/user_learned.json → ดู en_exclusions / th_exclusions
+
+  ปัญหา: คำถูก exclude ไปโดยไม่ตั้งใจ (กด Esc บ่อยเกิน)
+  สาเหตุ: dismiss threshold = 2 ครั้ง → เพิ่มเข้า exclusion อัตโนมัติ
+  แก้:    แก้ไข cache/user_learned.json ลบชื่อคำออกจาก en_exclusions / th_exclusions
+          หรือพิมพ์คำนั้นแล้วกด Space เพื่อ accept ครั้งเดียว (จะลบออกจาก exclusion)
+
+  ปัญหา: Daemon crash ทันทีที่รัน
+  สาเหตุ: import error หรือ Python version ไม่ถูกต้อง
+  แก้:    python3 -c "import Quartz; import AppKit; print('OK')"
+           ถ้า error → pip3 install pyobjc --break-system-packages
+
+  ปัญหา: พิมพ์ Thai Pattachote แล้วแปลงผิด
+  สาเหตุ: mapping ใน keyboard_map.py เป็น Kedmanee
+  แก้:    แก้ EN_TO_THAI dict ใน keyboard_map.py ให้ตรงกับ Pattachote layout
+
+
+================================================================================
+FILES
+================================================================================
+
+  Retype/
+  ├── main.py          daemon หลัก: CGEventTap + state machine + suggestion logic
+  ├── keyboard_map.py  ตาราง Kedmanee Thai↔QWERTY + conversion / validation logic
+  ├── overlay.py       NSPanel floating window (suggestion UI)
+  ├── updater.py       background corpus updater + UserTracker (personal exclusion)
+  ├── cache/
+  │   ├── meta.json         timestamp ของ update ล่าสุด
+  │   ├── en_internet.txt   EN internet slang cache จาก Wiktionary
+  │   └── user_learned.json personal exclusion list + dismiss counters
+  ├── install.sh       ติดตั้งเป็น macOS LaunchAgent
+  ├── uninstall.sh     ลบ LaunchAgent
+  ├── REQUIREMENTS.md  เอกสารนี้ (Markdown format)
+  └── REQUIREMENTS.txt เอกสารนี้ (Plain text format)
+
+================================================================================

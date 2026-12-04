@@ -1,0 +1,9 @@
+Copyright (c) 2026 Vanler01. All rights reserved.
+
+Retype (formerly en-th-word-swap) — source code (Python, Swift and C# implementations), data and word tables (including the generated layout tables and golden test vectors), icons and design are proprietary. No part may be copied,
+modified, distributed or used to build other products without written
+permission from the copyright holder.
+
+Third-party components (open-source software and data) used by the software are not
+covered by the above; they are used under their
+own licences, listed with full texts in THIRD_PARTY_LICENSES.md.

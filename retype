@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+"""
+retype — the Retype command line
+
+Usage:
+  retype                   run the Python daemon (not while RetypeSwift runs)
+  retype --stop            stop the running daemon
+  retype --status          show whether the daemon is running
+  retype --menu            open RetypeSwift's menu at the pointer (when the
+                           menu-bar icon is hidden beside the notch)
+  retype --install         install as LaunchAgent (auto-start on login); runs
+                           RetypeSwift.app when built, RETYPE_IMPL=python for Python
+  retype --uninstall       remove LaunchAgent
+  retype --setting         configure accept / dismiss keys
+  retype --update          force the EN slang-list update now (Wiktionary)
+  retype --meta update     same as --update
+
+My words (the personal dictionary):
+  retype --dict list             list your words and what they look like
+                                 when typed on the other layout
+  retype --dict add <word>       add a word ("Maccy", "หมาล่า")
+  retype --dict add <word> -f    add it even if its twin is an everyday word
+  retype --dict remove <word>    remove a word
+
+Other languages (French, German, … — what macOS can spell):
+  retype --lang list             show which languages are on
+  retype --lang add fr           know French words, restore French accents
+  retype --lang remove fr        turn one off
+
+Layout pairs beyond English↔Thai — en-de (QWERTZ), en-fr (AZERTY), en-it
+(Italian / Italian-Pro). Each is on by itself once its layout is in the input
+menu:
+  retype --pair list             show every pair, whether it is on, and why
+  retype --pair enable en-fr     turn one on without adding its layout
+  retype --pair disable en-fr    keep one off even with its layout added
+
+History of swapped words:
+  retype --history [n]           show the last n swaps (default 20)
+  retype --history clear         erase the history
+"""
+import sys, os
+_DIR = os.path.dirname(os.path.realpath(__file__))  # realpath resolves symlinks
+sys.path.insert(0, _DIR)
+
+
+def _cmd_setting() -> None:
+    from settings import Settings
+    Settings().show_or_wizard()
+
+
+def _cmd_install() -> None:
+    script = os.path.join(_DIR, "install.sh")
+    os.execv("/bin/bash", ["/bin/bash", script])
+
+
+def _cmd_uninstall() -> None:
+    script = os.path.join(_DIR, "uninstall.sh")
+    os.execv("/bin/bash", ["/bin/bash", script])
+
+
+def _cmd_update() -> None:
+    from updater import _do_update
+    print("retype: refreshing EN slang list (force)…")
+    _do_update(force=True)
+    print("retype: done.")
+
+
+def _cmd_dict(args: list[str]) -> None:
+    from personal import THAI, personal
+    action = args[0] if args else "list"
+    if action == "list":
+        entries = personal.entries
+        if not entries:
+            print("retype: no words yet — try: retype --dict add Maccy")
+            return
+        print("retype: %d word(s) in your dictionary" % len(entries))
+        for entry in entries:
+            side = "ไทย" if entry.get("lang") == THAI else "latin"
+            print("  %-20s %-6s typed as: %s"
+                  % (entry["word"], side, ", ".join(entry.get("twins", []))))
+        return
+    if action in ("add", "remove") and len(args) < 2:
+        print("retype: which word? e.g. retype --dict %s Maccy" % action)
+        sys.exit(1)
+    if action == "add":
+        word = args[1]
+        force = any(a in ("-f", "--force") for a in args[2:])
+        result = personal.add(word, force=force)
+        if result.added:
+            print("retype: added %r — typed on the other layout it looks like: %s"
+                  % (result.word, ", ".join(result.twins)))
+            for twin in result.warnings:
+                print("  note: %r is also a Thai word; typing it will now offer %r"
+                      % (twin, result.word))
+            return
+        if result.conflicts:
+            print("retype: not added — %r is typed as %s, which is an everyday "
+                  "Thai word." % (result.word, ", ".join(result.conflicts)))
+            print("  Adding it means typing that word will offer %r instead."
+                  % result.word)
+            print("  Add anyway with: retype --dict add %s -f" % result.word)
+        else:
+            print("retype: not added — %s" % (result.reason or "unknown reason"))
+        sys.exit(1)
+    if action == "remove":
+        print("retype: removed %r" % args[1] if personal.remove(args[1])
+              else "retype: %r is not in your dictionary" % args[1])
+        return
+    print("retype: unknown --dict action %r (list / add / remove)" % action)
+    sys.exit(1)
+
+
+def _implied_languages() -> list[str]:
+    """Language codes the enabled layout pairs imply on their own."""
+    import inputsource
+    import main
+    from settings import Settings
+    settings = Settings()
+    return main._pair_languages(main._pairs_on(settings.enabled_pairs, settings.disabled_pairs,
+                                               inputsource.enabled_sources()))
+
+
+def _cmd_lang(args: list[str]) -> None:
+    from lexicon import spell
+    from settings import Settings
+    settings = Settings()
+    action = args[0] if args else "list"
+    current = settings.languages
+    if action == "list":
+        print("retype: English and Thai always; extra: %s"
+              % (", ".join(current) or "none"))
+        # A layout pair that is on says "I write this language" just as
+        # plainly, and the daemon treats it that way (main._effective_langs),
+        # so the list would otherwise be telling only half the truth.
+        implied = [code for code in _implied_languages() if code not in current]
+        if implied:
+            print("  also implied by the layout pairs that are on: %s"
+                  % ", ".join(implied))
+        print("  available on this Mac: %s"
+              % (", ".join(spell.selectable_languages()) or "none"))
+        return
+    if len(args) < 2:
+        print("retype: which language? e.g. retype --lang %s fr" % action)
+        sys.exit(1)
+    code = args[1].lower()
+    if action == "add":
+        if code == "en":
+            print("retype: English always comes from the system word list —")
+            print("  the spell checker accepts 'df' and 'vs', which would stop")
+            print("  English keys ever being read as Thai.")
+            sys.exit(1)
+        if code not in spell.selectable_languages():
+            print("retype: macOS has no dictionary for %r on this Mac" % code)
+            print("  available: %s" % ", ".join(spell.selectable_languages()))
+            sys.exit(1)
+        if code in current:
+            print("retype: %s is already on" % code)
+            return
+        settings.set_languages([*current, code])
+        print("retype: %s added — its words will not be flagged, and missing "
+              "accents will be offered" % code)
+        print("  (a running daemon picks this up within a few seconds)")
+        return
+    if action == "remove":
+        if code not in current:
+            print("retype: %s is not on" % code)
+            return
+        settings.set_languages([c for c in current if c != code])
+        print("retype: %s removed" % code)
+        return
+    print("retype: unknown --lang action %r (list / add / remove)" % action)
+    sys.exit(1)
+
+
+def _cmd_pair(args: list[str]) -> None:
+    from settings import Settings
+    import inputsource
+    import pairs
+    settings = Settings()
+    action = args[0] if args else "list"
+    enabled, disabled = settings.enabled_pairs, settings.disabled_pairs
+    installed = inputsource.enabled_sources()
+    if action == "list":
+        for pair in pairs.PAIRS:
+            if pair.default_on:
+                note = "always on"
+            elif pair.id in disabled:
+                note = "off (turned off)"
+            elif pair.id in enabled:
+                note = "on (turned on)"
+            elif pair.b.sources & installed:
+                note = "on (its layout is in the input menu)"
+            else:
+                note = "off (add its layout to the input menu, or --pair enable)"
+            print("  %-8s %s" % (pair.id, note))
+        return
+    if len(args) < 2:
+        print("retype: which pair? e.g. retype --pair %s en-fr" % action)
+        sys.exit(1)
+    pair_id = args[1].lower()
+    known_ids = [p.id for p in pairs.PAIRS]
+    if pair_id not in known_ids:
+        print("retype: unknown pair %r (known: %s)" % (pair_id, ", ".join(known_ids)))
+        sys.exit(1)
+    pair = next(p for p in pairs.PAIRS if p.id == pair_id)
+    if pair.default_on:
+        print("retype: %s is always on" % pair_id)
+        sys.exit(1)
+    if action == "enable":
+        settings.set_disabled_pairs([p for p in disabled if p != pair_id])
+        if pair_id not in enabled:
+            settings.set_enabled_pairs([*enabled, pair_id])
+        print("retype: %s enabled" % pair_id)
+        implied = _implied_languages()
+        if implied:
+            print("  words in %s count as intentional while it is on"
+                  % ", ".join(implied))
+        print("  (a running daemon picks this up within a few seconds)")
+        return
+    if action == "disable":
+        settings.set_enabled_pairs([p for p in enabled if p != pair_id])
+        if pair_id not in disabled:
+            settings.set_disabled_pairs([*disabled, pair_id])
+        print("retype: %s disabled (stays off even with its layout in the input menu)"
+              % pair_id)
+        return
+    print("retype: unknown --pair action %r (list / enable / disable)" % action)
+    sys.exit(1)
+
+
+def _cmd_history(args: list[str]) -> None:
+    from history import history, row_text
+    if args and args[0] == "clear":
+        history.clear()
+        print("retype: history cleared")
+        return
+    limit = 20
+    if args:
+        try:
+            limit = max(1, int(args[0]))
+        except ValueError:
+            print("retype: --history takes a number or 'clear'")
+            sys.exit(1)
+    entries = history.entries[:limit]
+    if not entries:
+        print("retype: history is empty")
+        return
+    for entry in entries:
+        left, when = row_text(entry)
+        print("  %-40s %s" % (left, when))
+    print("retype: %d of %d shown" % (len(entries), len(history.entries)))
+
+
+def _cmd_status() -> None:
+    from pathlib import Path
+    from paths import DATA_DIR
+    pid_file = DATA_DIR / "daemon.pid"
+    if not pid_file.exists():
+        print("retype: not running")
+        return
+    from procutil import is_our_daemon
+    try:
+        pid = int(pid_file.read_text().strip())
+    except ValueError:
+        pid = -1
+    # A live PID alone proves nothing: after a crash or reboot it can belong
+    # to another app.
+    if pid > 0 and is_our_daemon(pid):
+        print(f"retype: running (PID {pid})")
+    else:
+        pid_file.unlink(missing_ok=True)
+        print("retype: not running (stale PID file removed)")
+
+
+def _cmd_run() -> None:
+    """Run the Python daemon in this terminal, unless RetypeSwift is running."""
+    # The Python daemon would take over: kill RetypeSwift, which launchd's KeepAlive
+    # restarts, which then takes over again. Leave a running Swift app alone.
+    from procutil import swift_daemon_pids
+    pids = swift_daemon_pids()
+    if pids:
+        print("retype: RetypeSwift is already running (PID %s) — nothing to start."
+              % ", ".join(str(p) for p in pids))
+        print("  menu: retype --menu · stop it: retype --stop")
+        sys.exit(1)
+    from main import main
+    main()
+
+
+def _cmd_menu() -> None:
+    """Ask the running RetypeSwift to open its menu at the pointer."""
+    from procutil import swift_daemon_pids
+    if not swift_daemon_pids():
+        print("retype: RetypeSwift is not running")
+        sys.exit(1)
+    try:
+        from Foundation import NSDistributedNotificationCenter
+    except ImportError:
+        print("retype: --menu needs PyObjC — pip3 install pyobjc --break-system-packages")
+        sys.exit(1)
+    import time
+    # The app shows its menu at the pointer; the notification carries nothing.
+    NSDistributedNotificationCenter.defaultCenter() \
+        .postNotificationName_object_userInfo_deliverImmediately_(
+            "com.user.retype.showMenu", None, None, True)
+    time.sleep(0.1)   # let the post leave before this process exits
+    print("retype: menu requested — it opens at the pointer")
+
+
+def _usage() -> None:
+    print(__doc__.strip())
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+
+    if not args:
+        _cmd_run()
+
+    elif args[0] == "--install":
+        _cmd_install()
+
+    elif args[0] == "--uninstall":
+        _cmd_uninstall()
+
+    elif args[0] in ("--setting", "--settings"):
+        _cmd_setting()
+
+    elif args[0] == "--update":
+        _cmd_update()
+
+    elif args[0] == "--status":
+        _cmd_status()
+
+    elif args[0] == "--menu":
+        _cmd_menu()
+
+    elif args == ["--meta", "update"]:
+        _cmd_update()
+
+    elif args[0] == "--dict":
+        _cmd_dict(args[1:])
+
+    elif args[0] == "--history":
+        _cmd_history(args[1:])
+
+    elif args[0] == "--lang":
+        _cmd_lang(args[1:])
+
+    elif args[0] == "--pair":
+        _cmd_pair(args[1:])
+
+    elif args[0] == "--stop":
+        import signal as _sig, subprocess, time
+        from pathlib import Path
+        # Both labels: mid-upgrade the agent installed under the old name may
+        # still be loaded, and its KeepAlive would restart the daemon we are
+        # about to kill — leaving two event taps on the same word.
+        agents = Path.home() / "Library" / "LaunchAgents"
+        plists = [agents / ("%s.plist" % label)
+                  for label in ("com.user.retype", "com.user.en-th-word-swap")]
+        from paths import DATA_DIR
+        pid_file = DATA_DIR / "daemon.pid"
+        stopped = False
+        # Unload LaunchAgent first so KeepAlive doesn't restart the process
+        for plist in plists:
+            if plist.exists():
+                subprocess.run(["launchctl", "unload", str(plist)],
+                               capture_output=True)
+                print("retype: LaunchAgent unloaded (%s)" % plist.stem)
+                stopped = True
+        # Kill any remaining process — only if the PID is really our daemon
+        from procutil import is_our_daemon
+        if pid_file.exists():
+            try:
+                pid = int(pid_file.read_text().strip())
+                if not is_our_daemon(pid):
+                    raise ProcessLookupError(pid)   # stale PID file
+                os.kill(pid, _sig.SIGTERM)
+                time.sleep(0.4)
+                try:
+                    os.kill(pid, _sig.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                pid_file.unlink(missing_ok=True)
+                print(f"retype: stopped (PID {pid})")
+                stopped = True
+            except (ValueError, ProcessLookupError):
+                pid_file.unlink(missing_ok=True)
+        # A RetypeSwift started by hand (another data directory) has no PID file here.
+        from procutil import swift_daemon_pids
+        for pid in swift_daemon_pids():
+            try:
+                os.kill(pid, _sig.SIGTERM)
+                print("retype: stopped RetypeSwift (PID %d)" % pid)
+                stopped = True
+            except ProcessLookupError:
+                pass
+        if not stopped:
+            print("retype: not running")
+
+    elif args[0] in ("-h", "--help"):
+        _usage()
+
+    else:
+        print(f"retype: unknown option '{' '.join(args)}'")
+        _usage()
+        sys.exit(1)

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Windows host: low-level keyboard hook, SendInput, tray icon,
+       overlay, History / My Words window. All rules live in Retype.Core.
+       Written on macOS without a Windows machine: NOT YET BUILT OR RUN —
+       see ../README.md for the first-run checklist. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF> <!-- UIAutomationClient, for the password-field check -->
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Retype</AssemblyName>
+    <RootNamespace>Retype.Windows</RootNamespace>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- Lets `dotnet build` of this project succeed on macOS/Linux too (it will not run there). -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Retype.Core/Retype.Core.csproj" />
+  </ItemGroup>
+</Project>
