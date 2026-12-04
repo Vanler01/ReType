@@ -1,6 +1,6 @@
 # Third-party licences — Retype
 
-Retype (formerly en-th-word-swap) is proprietary software; see `LICENSE`. It uses
+Retype (formerly en-th-word-swap) is licensed under CC BY-NC-ND 4.0 (this public copy); see `LICENSE`. It uses
 or incorporates the third-party components below, each under its own licence. The
 list covers the Python daemon, the Swift macOS app (`swift/`) and the C# Windows
 port (`windows/`). How each fact was determined is stated per component.
